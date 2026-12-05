@@ -25,4 +25,4 @@ results/       figures and tables for the report
 ## Data
 - In-situ chlorophyll-a: NYC DEP, *Harbor Water Quality*, NYC Open Data, https://data.cityofnewyork.us/d/5uug-f49n. A snapshot (downloaded November 2026) is included in data/raw/harbor_water_quality.csv.
 - Sentinel-2: accessed through Google Earth Engine (no download needed).
-- Water polygons: OpenStreetMap, https://download.geofabrik.de/north-america/us/new-york.html
+- Water polygons: © OpenStreetMap contributors (ODbL). Sea polygons from https://osmdata.openstreetmap.de/data/water-polygons.html and the Geofabrik New York extract of 4 Dec 2026 (inland water, piers, bridges). Download steps are at the top of `src/watermask.py`; the resulting `data/processed/water_map.gpkg` is committed.

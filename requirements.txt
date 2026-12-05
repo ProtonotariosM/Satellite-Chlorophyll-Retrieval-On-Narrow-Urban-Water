@@ -26,6 +26,7 @@ fastjsonschema==2.22.3
 folium==1.0.0
 fonttools==4.68.0
 fqdn==1.6.0
+geopandas==1.2.1
 google-api-core==2.44.0
 google-api-python-client==2.202.0
 google-auth==2.62.2
@@ -77,10 +78,12 @@ nbconvert==7.17.2
 nbformat==5.11.1
 nbstripout==0.9.1
 nest-asyncio2==1.7.4
+networkx==3.7
 notebook==7.6.5
 notebook_shim==0.2.4
 numpy==2.5.4
 opentelemetry-api==1.45.2
+osmnx==2.2.0
 packaging==26.3
 pandas==3.1.1
 pandocfilters==1.5.1
@@ -99,7 +102,9 @@ pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pycparser==3.12
 Pygments==2.21.0
+pyogrio==0.13.0
 pyparsing==3.3.3
+pyproj==3.8.0
 python-dateutil==4.0.0
 python-json-logger==4.2.0
 PyYAML==6.0.3
@@ -113,6 +118,7 @@ rpds-py==2026.9.1
 scikit-learn==1.9.1
 scipy==1.18.1
 Send2Trash==2.2.0
+shapely==2.2.0
 six==1.17.0
 soupsieve==4.1
 stack-data==0.6.3

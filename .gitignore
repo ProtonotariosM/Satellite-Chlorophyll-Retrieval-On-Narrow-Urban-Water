@@ -4,6 +4,9 @@ data/*
 data/raw/*
 !data/raw/harbor_water_quality.csv
 !data/station_types.csv
+!data/processed/
+data/processed/*
+!data/processed/water_map.gpkg
 *.tif
 *.zip
 *.SAFE/

@@ -13,6 +13,7 @@ Two directions are fitted:
 from __future__ import annotations
 import numpy as np
 import pandas as pd
+from scipy.stats import spearmanr
 
 
 INDICES = ["NDCI", "NDVI", "B8AB4", "B3B2"]
@@ -79,4 +80,80 @@ def compare_groups(matchups: pd.DataFrame, group_column: str = "type",
                 "pred_cubic_adj_r2": cubic["adj_r2"],
                 "pred_cubic_rmse_log10": cubic["rmse_log10"],
             })
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------
+# Baseline selection and RQ1 (accuracy versus pixel purity)
+# ---------------------------------------------------------------------------
+
+# A matchup counts as pure when every pixel is at least 95% water on the
+# 20 m grid (the grid of band B5, which NDCI uses)
+PURE_THRESHOLD = 0.95
+
+
+def baseline_matchups(matchups: pd.DataFrame, max_days: int = 0) -> pd.DataFrame:
+    """Frozen baseline: matchups within `max_days`, without broken pixels.
+
+    Level-2A over dark water sometimes gives red or red-edge reflectance of
+    about zero, which makes NDCI meaningless (|NDCI| close to 1).
+    """
+    data = matchups[matchups["day_difference"].abs() <= max_days]
+    broken = (data["B4"] <= 0.001) | (data["B5"] <= 0.001) | (data["NDCI"].abs() > 0.5)
+    return data[~broken].copy()
+
+
+def add_purity_class(matchups: pd.DataFrame, threshold: float = PURE_THRESHOLD,
+                     column: str = "min_water_fraction_20m") -> pd.DataFrame:
+    """Add a column `purity`: "pure" if all pixels are >= threshold water, else "mixed"."""
+    data = matchups.copy()
+    data["purity"] = np.where(data[column] >= threshold, "pure", "mixed")
+    return data
+
+
+def station_bootstrap_spearman(data: pd.DataFrame, x: str = "NDCI", y: str = "chl",
+                               n_boot: int = 2000, seed: int = 0) -> dict:
+    """Spearman rho with a 95% interval from resampling whole stations.
+
+    Samples from one station are not independent, so we resample stations
+    (each with all its matchups) instead of single matchups.
+    """
+    rng = np.random.default_rng(seed)
+    stations = [g[[x, y]].to_numpy() for _, g in data.groupby("station")]
+    boot = []
+    for _ in range(n_boot):
+        picked = rng.integers(0, len(stations), len(stations))
+        sample = np.concatenate([stations[i] for i in picked])
+        boot.append(spearmanr(sample[:, 0], sample[:, 1])[0])
+    low, high = np.percentile(boot, [2.5, 97.5])
+    return {"n": len(data), "stations": len(stations),
+            "rho": spearmanr(data[x], data[y])[0], "rho_low": low, "rho_high": high}
+
+
+def within_station_spearman(data: pd.DataFrame, x: str = "NDCI", y: str = "chl",
+                            min_matchups: int = 15) -> float:
+    """Median Spearman rho computed inside each station (stations with enough matchups).
+
+    Removes differences between stations, so it shows whether the index
+    follows chl-a changes over time at one place.
+    """
+    rhos = [spearmanr(g[x], g[y])[0] for _, g in data.groupby("station")
+            if len(g) >= min_matchups]
+    return float(np.median(rhos)) if rhos else np.nan
+
+
+def correlation_table(data: pd.DataFrame, by: list[str], x: str = "NDCI",
+                      n_boot: int = 2000) -> pd.DataFrame:
+    """One row per group: rho with station-bootstrap interval, within-station rho, linear fit."""
+    rows = []
+    for key, group in data.groupby(by, observed=True):
+        key = key if isinstance(key, tuple) else (key,)
+        linear = fit_predictive(group[x], group["chl"], degree=1)
+        rows.append({
+            **dict(zip(by, key)),
+            **station_bootstrap_spearman(group, x=x, n_boot=n_boot),
+            "within_station_rho": within_station_spearman(group, x=x),
+            "linear_adj_r2": linear["adj_r2"],
+            "rmse_log10": linear["rmse_log10"],
+        })
     return pd.DataFrame(rows)

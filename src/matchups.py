@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import pandas as pd
+from src.watermask import add_water_fractions
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -26,6 +27,8 @@ EXPORT_COLUMNS = ["system:index", ".geo"]
 
 BANDS = ["B2", "B3", "B4", "B5", "B8", "B8A"]
 INDICES = ["NDVI", "NDCI", "B8AB4", "B3B2"]
+# Share of water in each pixel (from the OSM water map), averaged per pair
+WATER_FRACTIONS = ["water_fraction_10m", "water_fraction_20m"]
 
 # Information about the sample and the image, identical for all pixels
 # of one sample-image pair
@@ -88,11 +91,12 @@ def build_matchups(
     diagnostics["pixels_below_cloud_threshold"] = int((~clear).sum())
     pixels = pixels[clear]
 
-    value_columns = BANDS + INDICES + ["cs_cdf"]
+    value_columns = BANDS + INDICES + ["cs_cdf"] + WATER_FRACTIONS
     pairs = pixels.groupby(["sample_id", "image_id"], as_index=False).agg(
         **{c: (c, "first") for c in PAIR_COLUMNS if c not in ("sample_id", "image_id")},
         **{c: (c, "mean") for c in value_columns},
         n_pixels=("B4", "size"),
+        min_water_fraction_20m=("water_fraction_20m", "min"),
     )
     diagnostics["sample_image_pairs"] = len(pairs)
 
@@ -108,7 +112,9 @@ def build_matchups(
     diagnostics["same_day_duplicate_images_removed"] = before - len(pairs)
 
     pairs = pairs.rename(columns={"cs_cdf": "cs_cdf_mean"})
-    pairs = pairs[PAIR_COLUMNS + ["n_pixels", "cs_cdf_mean"] + BANDS + INDICES]
+    # pairs = pairs[PAIR_COLUMNS + ["n_pixels", "cs_cdf_mean"] + BANDS + INDICES]
+    pairs = pairs[PAIR_COLUMNS + ["n_pixels", "cs_cdf_mean"] + BANDS + INDICES
+                  + WATER_FRACTIONS + ["min_water_fraction_20m"]]
     pairs = pairs.sort_values(["station", "sample_date", "day_difference"]).reset_index(drop=True)
 
     diagnostics["matchup_rows"] = len(pairs)
@@ -131,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     pixels = load_pixels(args.input_dir, args.pattern)
+    pixels = add_water_fractions(pixels)
     matchups, diagnostics = build_matchups(
         pixels, min_pixels=args.min_pixels, cloud_threshold=args.cloud_threshold
     )

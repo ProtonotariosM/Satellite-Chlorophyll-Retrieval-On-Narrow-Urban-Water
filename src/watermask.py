@@ -30,6 +30,7 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 import shapely
+import numpy as np 
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -143,6 +144,55 @@ def build_water_map(sea: gpd.GeoSeries, inland: gpd.GeoSeries, piers: gpd.GeoSer
     }
     water_map = gpd.GeoDataFrame({"name": ["water"]}, geometry=[water], crs=UTM_CRS)
     return water_map, diagnostics
+
+
+# ---------------------------------------------------------------------------
+# Water fraction of each Sentinel-2 pixel
+# ---------------------------------------------------------------------------
+
+# Earth Engine sampled every band on the 10 m grid of the Sentinel-2 tile
+# (pixel centres at ...5 m in UTM). The 20 m bands (B5, B8A) were copied
+# from the 20 m pixel that contains the 10 m pixel, so for indices that use
+# them (NDCI) the 20 m pixel is what the satellite really saw.
+PIXEL_SIZES_M = (10, 20)
+
+
+def load_water(path: str | Path = DEFAULT_OUTPUT):
+    """Read the saved water map as one shapely geometry in UTM metres."""
+    return gpd.read_file(path).to_crs(UTM_CRS).geometry.iloc[0]
+
+
+def pixel_water_fractions(pixel_lon, pixel_lat, water) -> pd.DataFrame:
+    """Share of water (0-1) in the 10 m and 20 m pixel at each pixel centre."""
+    centres = gpd.GeoSeries(gpd.points_from_xy(pixel_lon, pixel_lat), crs="EPSG:4326").to_crs(UTM_CRS)
+    result = pd.DataFrame({"pixel_lon": pixel_lon, "pixel_lat": pixel_lat,
+                           "x": centres.x.round(1).to_numpy(), "y": centres.y.round(1).to_numpy()})
+    for size in PIXEL_SIZES_M:
+        x0 = np.floor(result["x"] / size) * size
+        y0 = np.floor(result["y"] / size) * size
+        squares = shapely.box(x0, y0, x0 + size, y0 + size)
+        # Cut the water map to the area around the pixels first: much faster
+        # than intersecting every square with the whole harbor
+        local_water = shapely.clip_by_rect(water, x0.min() - size, y0.min() - size,
+                                           x0.max() + 2 * size, y0.max() + 2 * size)
+        water_area = shapely.area(shapely.intersection(squares, local_water))
+        result[f"water_fraction_{size}m"] = (water_area / size**2).clip(0, 1)
+    return result
+
+
+def add_water_fractions(pixels: pd.DataFrame,
+                        water_map: str | Path = DEFAULT_OUTPUT) -> pd.DataFrame:
+    """Add water_fraction_10m and water_fraction_20m to a pixel table."""
+    water = load_water(water_map)
+    unique = pixels[["station", "pixel_lon", "pixel_lat"]].drop_duplicates()
+    fractions = pd.concat(
+        pixel_water_fractions(group["pixel_lon"].to_numpy(), group["pixel_lat"].to_numpy(), water)
+        for _, group in unique.groupby("station")
+    )
+    columns = ["pixel_lon", "pixel_lat"] + [f"water_fraction_{s}m" for s in PIXEL_SIZES_M]
+    return pixels.merge(fractions[columns].drop_duplicates(["pixel_lon", "pixel_lat"]),
+                        on=["pixel_lon", "pixel_lat"], how="left")
+
 
 
 def main(argv: list[str] | None = None) -> int:

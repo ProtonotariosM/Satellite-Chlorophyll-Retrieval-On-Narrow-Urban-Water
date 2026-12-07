@@ -14,6 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
+from sklearn.model_selection import GroupKFold
 
 
 INDICES = ["NDCI", "NDVI", "B8AB4", "B3B2"]
@@ -142,6 +143,36 @@ def within_station_spearman(data: pd.DataFrame, x: str = "NDCI", y: str = "chl",
     return float(np.median(rhos)) if rhos else np.nan
 
 
+
+def blocked_cv(data: pd.DataFrame, x: str = "NDCI", degree: int = 1,
+               group: str = "station", n_splits: int = 5) -> dict:
+    """Out-of-sample fit of log10(chl) = polynomial(x), leaving whole stations out.
+
+    Each fold is fitted without some stations and tested on them, so the
+    score shows how well the model works at a station it has never seen.
+    """
+    n_splits = min(n_splits, data[group].nunique())
+    x_values = data[x].to_numpy(float)
+    y = np.log10(data["chl"].to_numpy(float))
+    predicted = np.empty_like(y)
+    for train, test in GroupKFold(n_splits=n_splits).split(x_values, y, data[group]):
+        coefficients = np.polyfit(x_values[train], y[train], deg=degree)
+        predicted[test] = np.polyval(coefficients, x_values[test])
+    residual = y - predicted
+    return {
+        "cv_r2": 1 - np.sum(residual**2) / np.sum((y - y.mean()) ** 2),
+        "cv_rmse_log10": float(np.sqrt(np.mean(residual**2))),
+    }
+
+
+def closest_image_per_sample(data: pd.DataFrame) -> pd.DataFrame:
+    """Keep one image per sample: the closest in time, then the one with most pixels."""
+    return (data.assign(abs_days=data["day_difference"].abs())
+            .sort_values(["abs_days", "n_pixels"], ascending=[True, False])
+            .drop_duplicates("sample_id")
+            .drop(columns="abs_days"))
+
+
 def correlation_table(data: pd.DataFrame, by: list[str], x: str = "NDCI",
                       n_boot: int = 2000) -> pd.DataFrame:
     """One row per group: rho with station-bootstrap interval, within-station rho, linear fit."""
@@ -155,5 +186,6 @@ def correlation_table(data: pd.DataFrame, by: list[str], x: str = "NDCI",
             "within_station_rho": within_station_spearman(group, x=x),
             "linear_adj_r2": linear["adj_r2"],
             "rmse_log10": linear["rmse_log10"],
+            **blocked_cv(group, x=x),
         })
     return pd.DataFrame(rows)
